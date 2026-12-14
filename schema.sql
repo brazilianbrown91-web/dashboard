@@ -16,3 +16,37 @@ create policy widgets_own on public.widgets for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 revoke all on public.widgets from anon;
 grant select, insert, update, delete on public.widgets to authenticated;
+
+-- ملفات المستخدمين: اليوزر فريد
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text not null,
+  created_at timestamptz not null default now(),
+  constraint username_format check (username ~ '^[a-z0-9_.]{3,20}$')
+);
+create unique index if not exists profiles_username_key on public.profiles (username);
+alter table public.profiles enable row level security;
+drop policy if exists profiles_own_read on public.profiles;
+create policy profiles_own_read on public.profiles for select to authenticated using (id = (select auth.uid()));
+revoke all on public.profiles from anon;
+grant select on public.profiles to authenticated;
+
+create or replace function public.on_user_created()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare u text := lower(trim(coalesce(new.raw_user_meta_data->>'username', '')));
+begin
+  if u = '' then return new; end if;
+  insert into profiles (id, username) values (new.id, u);
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.on_user_created();
+
+create or replace function public.username_taken(p_username text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where username = lower(trim(p_username)));
+$$;
+revoke all on function public.username_taken(text) from public;
+grant execute on function public.username_taken(text) to anon, authenticated;
+revoke all on function public.on_user_created() from public, anon, authenticated;

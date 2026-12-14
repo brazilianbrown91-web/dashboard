@@ -35,6 +35,11 @@
   .link{background:none;color:var(--p);font-weight:600;font-size:14px}
   .msg{min-height:22px;font-size:14px;margin-top:12px;line-height:1.6}
   .msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+  .ltr{direction:ltr;text-align:right}
+  .hint{display:block;font-size:12px;color:var(--mut);margin-top:5px}
+  .pw{position:relative}
+  .pw .in{padding-left:44px}
+  .eye{position:absolute;left:6px;top:50%;transform:translateY(-50%);background:none;font-size:17px;padding:6px;opacity:.6}
   .code{display:flex;gap:8px;direction:ltr;justify-content:center;margin:8px 0 4px}
   .code input{width:48px;height:56px;text-align:center;font-size:24px;font-weight:700;border:1.5px solid var(--line);border-radius:12px;outline:none}
   .code input:focus{border-color:var(--p);box-shadow:0 0 0 3px #6d3bf522}
@@ -88,37 +93,45 @@
   <div class="card">
     <div class="brand"><div class="logo">ل</div><b id="appName">لوحتي</b></div>
 
-    <!-- الخطوة ١: الإيميل -->
-    <div id="stepEmail">
+    <!-- الخطوة ١: البيانات -->
+    <div id="stepForm">
       <div class="tabs">
         <button type="button" data-mode="login" class="on">تسجيل دخول</button>
         <button type="button" data-mode="signup">إنشاء حساب</button>
       </div>
       <h1 id="eTitle">أهلاً من جديد 👋</h1>
-      <p class="sub" id="eSub">اكتب إيميلك ونرسل لك رمز دخول</p>
-      <form id="emailForm" novalidate>
-        <div id="nameWrap" hidden>
-          <label for="name">اسمك</label>
-          <input class="in" id="name" autocomplete="name" maxlength="60" placeholder="مثلاً: سارة">
+      <p class="sub" id="eSub">ادخل بإيميلك وكلمة السر</p>
+      <form id="authForm" novalidate>
+        <div id="userWrap" hidden>
+          <label for="username">اليوزر</label>
+          <input class="in ltr" id="username" autocomplete="username" maxlength="20" placeholder="sara_99" autocapitalize="off" spellcheck="false">
+          <small class="hint">من ٣ إلى ٢٠: حروف إنجليزية صغيرة أو أرقام أو _ .</small>
         </div>
         <label for="email">الإيميل</label>
         <input class="in" id="email" type="email" autocomplete="email" placeholder="name@example.com" required>
-        <button class="btn" id="sendBtn" type="submit">أرسل رمز الدخول</button>
+        <label for="password">كلمة السر</label>
+        <div class="pw">
+          <input class="in ltr" id="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+          <button type="button" class="eye" id="eyeBtn" aria-label="إظهار كلمة السر">👁</button>
+        </div>
+        <small class="hint" id="pwHint" hidden>٨ أحرف على الأقل</small>
+        <button class="btn" id="submitBtn" type="submit">دخول</button>
       </form>
       <p class="msg" id="eMsg"></p>
     </div>
 
-    <!-- الخطوة ٢: الرمز -->
+    <!-- الخطوة ٢: رمز التأكيد -->
     <div id="stepCode" hidden>
-      <h1>تحقق من إيميلك 📩</h1>
-      <p class="sub">أرسلنا رمز من <span id="codeLen">٦</span> أرقام إلى <span class="em" id="sentTo"></span></p>
+      <h1>أكّد إيميلك 📩</h1>
+      <p class="sub">أرسلنا رمز تأكيد إلى <span class="em" id="sentTo"></span>.
+        اكتب الرمز هنا، <b>أو اضغط زر التأكيد اللي في الإيميل</b> ويفتح لك حسابك.</p>
       <form id="codeForm" novalidate>
         <div class="code" id="codeBoxes"></div>
-        <button class="btn" id="verifyBtn" type="submit">دخول</button>
+        <button class="btn" id="verifyBtn" type="submit">تأكيد ودخول</button>
       </form>
       <p class="msg" id="cMsg"></p>
       <div class="row">
-        <button class="link" type="button" id="backBtn">تغيير الإيميل</button>
+        <button class="link" type="button" id="backBtn">رجوع</button>
         <button class="link" type="button" id="resendBtn" disabled>إعادة الإرسال</button>
       </div>
     </div>
@@ -178,6 +191,8 @@ const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
 const $ = (s) => document.querySelector(s);
 const LEN = C.CODE_LENGTH || 6;
 const ar = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
+const toEn = (s) => s.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const HOME = location.origin + location.pathname;   // رابط الإيميل يرجع لنفس الصفحة
 
 $('#appName').textContent = C.APP_NAME;
 document.title = C.APP_NAME;
@@ -194,9 +209,11 @@ function msg(id, text, kind) { const el = $(id); el.textContent = text || ''; el
 function arErr(e) {
   const m = ((e && (e.message || e.error_description)) || '').toLowerCase();
   if (m.includes('rate limit') || m.includes('security purposes') || (e && e.status === 429))
-    return 'طلبت رموز كثير ورا بعض — انتظر شوي وجرّب مرة ثانية';
-  if (m.includes('signups not allowed') || m.includes('user not found'))
-    return 'ما فيه حساب بهذا الإيميل — اضغط «إنشاء حساب»';
+    return 'طلبات كثيرة ورا بعض — انتظر شوي وجرّب مرة ثانية';
+  if (m.includes('invalid login credentials')) return 'الإيميل أو كلمة السر غلط';
+  if (m.includes('already registered') || m.includes('already been registered')) return 'هذا الإيميل مسجّل من قبل — اضغط «تسجيل دخول»';
+  if (m.includes('profiles_username_key') || m.includes('database error saving')) return 'اليوزر محجوز، اختر يوزر ثاني';
+  if (m.includes('password') && (m.includes('least') || m.includes('weak') || m.includes('short'))) return 'كلمة السر ضعيفة — خلها ٨ أحرف أو أكثر';
   if (m.includes('expired') || m.includes('invalid') || m.includes('token'))
     return 'الرمز غلط أو انتهت صلاحيته — تأكد منه أو اطلب رمز جديد';
   if (m.includes('email') && m.includes('valid')) return 'الإيميل غير صحيح';
@@ -208,63 +225,91 @@ function arErr(e) {
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 function setMode(m) {
   mode = m;
+  const su = m === 'signup';
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
-  $('#nameWrap').hidden = m !== 'signup';
-  $('#eTitle').textContent = m === 'signup' ? 'أنشئ حسابك ✨' : 'أهلاً من جديد 👋';
-  $('#eSub').textContent = m === 'signup' ? 'اكتب اسمك وإيميلك، ونرسل لك رمز تدخل فيه لوحتك' : 'اكتب إيميلك ونرسل لك رمز دخول';
+  $('#userWrap').hidden = !su;
+  $('#pwHint').hidden = !su;
+  $('#password').autocomplete = su ? 'new-password' : 'current-password';
+  $('#eTitle').textContent = su ? 'أنشئ حسابك ✨' : 'أهلاً من جديد 👋';
+  $('#eSub').textContent = su ? 'اختر يوزر، واكتب إيميلك وكلمة سر، ونرسل لك رمز تأكيد على الإيميل' : 'ادخل بإيميلك وكلمة السر';
+  $('#submitBtn').textContent = su ? 'إرسال' : 'دخول';
   msg('#eMsg');
 }
+$('#eyeBtn').addEventListener('click', () => { const p = $('#password'); p.type = p.type === 'password' ? 'text' : 'password'; });
 
-/* ---------- الخطوة ١: إرسال الرمز ---------- */
-$('#emailForm').addEventListener('submit', async (e) => {
+/* ---------- الخطوة ١: دخول أو إنشاء ---------- */
+$('#authForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   email = $('#email').value.trim().toLowerCase();
-  const name = $('#name').value.trim();
+  const password = $('#password').value;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return msg('#eMsg', 'اكتب إيميل صحيح', 'bad');
-  if (mode === 'signup' && !name) return msg('#eMsg', 'اكتب اسمك', 'bad');
-  const ok = await sendCode(mode === 'signup' ? name : null, '#eMsg', '#sendBtn');
-  if (ok) showCode();
+  const btn = $('#submitBtn'); btn.disabled = true;
+  try {
+    if (mode === 'signup') await signup(password);
+    else await login(password);
+  } finally { btn.disabled = false; }
 });
 
-async function sendCode(name, msgId, btnId) {
-  const btn = $(btnId); btn.disabled = true; msg(msgId, 'جاري الإرسال…');
-  const options = { shouldCreateUser: mode === 'signup' };
-  if (name) options.data = { name };
-  const { error } = await sb.auth.signInWithOtp({ email, options });
-  btn.disabled = false;
-  if (error) { msg(msgId, arErr(error), 'bad'); return false; }
-  msg(msgId);
-  return true;
+async function signup(password) {
+  const username = toEn($('#username').value.trim().toLowerCase());
+  if (!/^[a-z0-9_.]{3,20}$/.test(username)) return msg('#eMsg', 'اليوزر لازم ٣–٢٠ حرف إنجليزي صغير أو رقم أو _ .', 'bad');
+  if (password.length < 8) return msg('#eMsg', 'كلمة السر لازم ٨ أحرف على الأقل', 'bad');
+  msg('#eMsg', 'جاري الإرسال…');
+  const taken = await sb.rpc('username_taken', { p_username: username });
+  if (taken.data === true) return msg('#eMsg', 'اليوزر محجوز، اختر يوزر ثاني', 'bad');
+  const { data, error } = await sb.auth.signUp({
+    email, password, options: { data: { username, name: username }, emailRedirectTo: HOME },
+  });
+  if (error) return msg('#eMsg', arErr(error), 'bad');
+  // إيميل مسجّل من قبل: Supabase يرجّع مستخدم بدون identities
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0)
+    return msg('#eMsg', 'هذا الإيميل مسجّل من قبل — اضغط «تسجيل دخول»', 'bad');
+  if (data.session) return;            // تأكيد الإيميل مطفي في Supabase: يدخل على طول
+  msg('#eMsg');
+  showCode();
 }
 
-/* ---------- الخطوة ٢: إدخال الرمز ---------- */
+async function login(password) {
+  if (!password) return msg('#eMsg', 'اكتب كلمة السر', 'bad');
+  msg('#eMsg', 'جاري الدخول…');
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (!error) return msg('#eMsg');
+  if ((error.message || '').toLowerCase().includes('not confirmed')) {
+    msg('#eMsg');
+    await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: HOME } });
+    return showCode();
+  }
+  msg('#eMsg', arErr(error), 'bad');
+}
+
+/* ---------- الخطوة ٢: رمز التأكيد ---------- */
 const boxes = [];
 for (let i = 0; i < LEN; i++) {
   const inp = document.createElement('input');
   inp.inputMode = 'numeric'; inp.maxLength = 1; inp.autocomplete = i === 0 ? 'one-time-code' : 'off';
   inp.setAttribute('aria-label', 'رقم ' + (i + 1));
   inp.addEventListener('input', () => {
-    const v = inp.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '');
+    const v = toEn(inp.value).replace(/\D/g, '');
     if (v.length > 1) return fillCode(v);           // لصق أو تعبئة تلقائية
     inp.value = v;
     if (v && i < LEN - 1) boxes[i + 1].focus();
     if (code().length === LEN) $('#codeForm').requestSubmit();
   });
   inp.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !inp.value && i > 0) boxes[i - 1].focus(); });
-  inp.addEventListener('paste', (e) => { e.preventDefault(); fillCode((e.clipboardData.getData('text') || '')); });
+  inp.addEventListener('paste', (e) => { e.preventDefault(); fillCode(e.clipboardData.getData('text') || ''); });
   boxes.push(inp); $('#codeBoxes').appendChild(inp);
 }
 function fillCode(v) {
-  v = v.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '').slice(0, LEN);
+  v = toEn(v).replace(/\D/g, '').slice(0, LEN);
   boxes.forEach((b, i) => (b.value = v[i] || ''));
-  (boxes[Math.min(v.length, LEN - 1)]).focus();
+  boxes[Math.min(v.length, LEN - 1)].focus();
   if (v.length === LEN) $('#codeForm').requestSubmit();
 }
 const code = () => boxes.map((b) => b.value).join('');
 
 function showCode() {
-  $('#stepEmail').hidden = true; $('#stepCode').hidden = false;
-  $('#sentTo').textContent = email; $('#codeLen').textContent = ar(LEN);
+  $('#stepForm').hidden = true; $('#stepCode').hidden = false;
+  $('#sentTo').textContent = email;
   boxes.forEach((b) => (b.value = '')); boxes[0].focus();
   msg('#cMsg'); startResend();
 }
@@ -275,9 +320,12 @@ function startResend() {
   tick(); resendTimer = setInterval(tick, 1000);
 }
 $('#resendBtn').addEventListener('click', async () => {
-  if (await sendCode(null, '#cMsg', '#resendBtn')) { msg('#cMsg', 'أرسلنا رمز جديد ✓', 'ok'); startResend(); }
+  $('#resendBtn').disabled = true;
+  const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: HOME } });
+  if (error) { msg('#cMsg', arErr(error), 'bad'); $('#resendBtn').disabled = false; return; }
+  msg('#cMsg', 'أرسلنا إيميل جديد ✓', 'ok'); startResend();
 });
-$('#backBtn').addEventListener('click', () => { $('#stepCode').hidden = true; $('#stepEmail').hidden = false; clearInterval(resendTimer); });
+$('#backBtn').addEventListener('click', () => { $('#stepCode').hidden = true; $('#stepForm').hidden = false; clearInterval(resendTimer); });
 
 $('#codeForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -285,7 +333,7 @@ $('#codeForm').addEventListener('submit', async (e) => {
   if (t.length !== LEN) return msg('#cMsg', 'اكتب الرمز كامل', 'bad');
   const btn = $('#verifyBtn'); if (btn.disabled) return;
   btn.disabled = true; msg('#cMsg', 'جاري التحقق…');
-  const { error } = await sb.auth.verifyOtp({ email, token: t, type: 'email' });
+  const { error } = await sb.auth.verifyOtp({ email, token: t, type: 'signup' });
   btn.disabled = false;
   if (error) { msg('#cMsg', arErr(error), 'bad'); boxes.forEach((b) => (b.value = '')); boxes[0].focus(); return; }
   // onAuthStateChange يفتح الداشبورد
@@ -297,7 +345,8 @@ function greeting() {
   return h < 12 ? 'صباح الخير' : 'مساء الخير';
 }
 async function openApp(user) {
-  const name = (user.user_metadata && user.user_metadata.name) || user.email.split('@')[0];
+  const md = user.user_metadata || {};
+  const name = md.username || md.name || user.email.split('@')[0];
   $('#authView').hidden = true; $('#appView').hidden = false;
   $('#greet').textContent = `${greeting()}، ${name} 👋`;
   $('#meName').textContent = name; $('#meEmail').textContent = user.email;
@@ -313,7 +362,11 @@ async function loadWidgets() {
 }
 function showAuth() {
   $('#appView').hidden = true; $('#authView').hidden = false;
-  $('#stepCode').hidden = true; $('#stepEmail').hidden = false;
+  $('#stepCode').hidden = true; $('#stepForm').hidden = false;
+  setMode('login'); $('#password').value = '';
+  // رجع من رابط الإيميل بخطأ (مثلاً انتهت صلاحيته)
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('error')) { msg('#eMsg', 'رابط التأكيد انتهت صلاحيته — سجّل دخول ونرسل لك واحد جديد', 'bad'); history.replaceState(null, '', location.pathname); }
 }
 
 ['#addTop', '#addEmpty'].forEach((s) => $(s).addEventListener('click', () => toast('إضافة العناصر جاية في الخطوة الجاية ✨')));
