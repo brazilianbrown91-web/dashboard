@@ -5,8 +5,25 @@
    ===================================================================== */
 'use strict';
 const CFG = window.APP_CONFIG;
-// الجلسة محفوظة في sessionStorage: كل تبويب/نافذة جديدة تبدأ بتسجيل دخول، وتنتهي بإغلاقها
-const sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { storage: window.sessionStorage, persistSession: true } });
+// الجلسة محفوظة في sessionStorage: كل تبويب/نافذة جديدة تبدأ بتسجيل دخول، وتنتهي بإغلاقها.
+// "تكرار التبويب" في المتصفح ينسخ sessionStorage، فالتبويبين يتشاركون نفس رمز التجديد ويطيّحون بعض.
+// الحل: كل تبويب له معرّف؛ لو لقينا تبويب حي ثاني بنفس المعرّف، هذي نسخة → نمسح جلستها ونبدأ نظيف.
+const TAB_CH = 'BroadcastChannel' in window ? new BroadcastChannel('lawha-tabs') : null;
+let TAB_ID = sessionStorage.getItem('tab-id');
+if (TAB_CH) TAB_CH.onmessage = (e) => { if (e.data && e.data.q === TAB_ID) TAB_CH.postMessage({ a: TAB_ID }); };
+const tabCheck = () => new Promise((res) => {
+  const fresh = () => { TAB_ID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); sessionStorage.setItem('tab-id', TAB_ID); };
+  if (!TAB_ID || !TAB_CH) { fresh(); return res(); }
+  const mine = TAB_ID; let dup = false;
+  const h = (e) => { if (e.data && e.data.a === mine) dup = true; };
+  TAB_CH.addEventListener('message', h); TAB_CH.postMessage({ q: mine });
+  setTimeout(() => {
+    TAB_CH.removeEventListener('message', h);
+    if (dup) { Object.keys(sessionStorage).filter((k) => k.startsWith('sb-')).forEach((k) => sessionStorage.removeItem(k)); fresh(); }
+    res();
+  }, 180);
+});
+let sb; // يتجهز في boot بعد فحص التبويب
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,7 +64,8 @@ const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none"
 function toast(t, bad) {
   const el = document.createElement('div');
   el.className = 'toast' + (bad ? ' bad' : ''); el.textContent = t;
-  document.body.appendChild(el); setTimeout(() => el.remove(), 3200);
+  let box = $('.toasts'); if (!box) { box = document.createElement('div'); box.className = 'toasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
+  box.appendChild(el); while (box.children.length > 3) box.firstChild.remove(); setTimeout(() => el.remove(), 3200);
 }
 function arErr(e) {
   const m = String((e && (e.message || e.error_description || e.error)) || e || '').toLowerCase();
@@ -64,7 +82,7 @@ function arErr(e) {
 }
 const money = (v) => {
   const c = (S.company && S.company.currency) || 'SAR';
-  try { return new Intl.NumberFormat('ar-SA-u-nu-latn', { style: 'currency', currency: c, maximumFractionDigits: 2 }).format(+v || 0); }
+  try { return new Intl.NumberFormat('ar-SA-u-nu-latn', { style: 'currency', currency: c, minimumFractionDigits: (+v || 0) % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(+v || 0); }
   catch { return (+v || 0).toFixed(2) + ' ' + c; }
 };
 const numf = (v) => new Intl.NumberFormat('ar-SA-u-nu-latn').format(+v || 0);
@@ -189,7 +207,7 @@ function formModal({ title, fields, values = {}, onSave, onDelete, extra = '', s
 const root = () => $('#root');
 function brandHTML() {
   const c = S.company || {}; const name = c.name || CFG.DEFAULT_NAME;
-  return `<div class="brand"><div class="logo">${c.logo_url ? `<img src="${esc(c.logo_url)}" alt="">` : esc(initials(name))}</div><b>${esc(name)}</b></div>`;
+  return `<div class="brand"><div class="logo${c.logo_url ? '' : ' def'}"><img src="${esc(c.logo_url || 'logo.png')}" alt=""></div><b>${esc(name)}</b></div>`;
 }
 function gateScreen(inner, step) {
   const steps = step ? `<div class="steps">${[1, 2].map((i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : '';
@@ -200,6 +218,8 @@ async function loadCompany() {
   const { data } = await sb.from('company_settings').select('*').eq('id', 1).maybeSingle();
   S.company = data || {};
   document.title = S.company.name || CFG.DEFAULT_NAME;
+  // أيقونة التبويب: شعار الشركة لو مرفوع، وإلا الشعار الافتراضي
+  $$('link[rel="icon"]').forEach((l) => { l.href = S.company.logo_url || (l.type === 'image/png' ? 'favicon-32.png' : 'favicon.ico'); });
 }
 
 function renderSetup() {
@@ -245,11 +265,15 @@ function renderLogin(note) {
     <h1>تسجيل الدخول</h1>
     <p class="sub">ادخل بالإيميل وكلمة السر اللي عطاك إياها مدير النظام</p>
     <form id="f" novalidate>
-      <label class="field"><span>الإيميل</span><input class="in" id="email" type="email" autocomplete="username" required></label>
-      ${pwField('pw', 'كلمة السر', 'current-password')}
+      <label class="field"><span>الإيميل</span><input class="in" id="email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      ${pwField('pw', 'كلمة السر', 'new-password')}
       <button class="btn pri wide" id="go">دخول</button>
       <p class="msg ${note && note.ok ? 'ok' : 'bad'}" id="m">${esc(note ? note.text || note : '')}</p>
     </form>`);
+  // نمنع المتصفح يعبّي بيانات آخر حساب تلقائياً: الحقول تبدأ فاضية دايماً
+  let touched = false; ['keydown', 'pointerdown', 'paste'].forEach((t) => $('#f').addEventListener(t, () => { touched = true; }, { once: true }));
+  const clr = () => { const e = $('#email'), p = $('#pw'); if (e && !touched) { e.value = ''; p.value = ''; } };
+  clr(); setTimeout(clr, 120); setTimeout(clr, 600);
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const email = $('#email').value.trim().toLowerCase(), password = $('#pw').value;
@@ -299,7 +323,7 @@ function renderVerify(factorId) {
   };
   const o = otpBoxes($('#otp'), submit);
   $('#f').onsubmit = (e) => { e.preventDefault(); submit(o.get()); };
-  $('#out').onclick = () => sb.auth.signOut();
+  $('#out').onclick = () => sb.auth.signOut({ scope: 'local' });
 }
 
 function renderChangePw(step) {
@@ -313,7 +337,7 @@ function renderChangePw(step) {
       <button class="btn pri wide" id="go" style="margin-top:14px">حفظ والمتابعة</button><p class="msg bad" id="m"></p>
     </form>
     <button class="btn ghost wide" id="out" style="margin-top:6px">تسجيل خروج</button>`, step);
-  $('#out').onclick = () => sb.auth.signOut();
+  $('#out').onclick = () => sb.auth.signOut({ scope: 'local' });
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const pw = $('#pw').value;
@@ -355,7 +379,7 @@ async function renderEnroll(step) {
     $('#qrimg').src = qr;
   }
   $('#copy').onclick = () => navigator.clipboard.writeText(data.totp.secret).then(() => toast('تم النسخ'));
-  $('#out').onclick = () => sb.auth.signOut();
+  $('#out').onclick = () => sb.auth.signOut({ scope: 'local' });
   let running = false;
   const submit = async (code) => {
     if (running || code.length !== 6) return; running = true; busy($('#go'), true, 'جاري التحقق…');
@@ -380,7 +404,7 @@ async function gate() {
       renderLogin(gate.note); gate.note = null; return;
     }
     const { data: me } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
-    if (!me || !me.active) { gate.note = 'هذا الحساب معطّل — راجع مدير النظام'; await sb.auth.signOut(); return; }
+    if (!me || !me.active) { gate.note = 'هذا الحساب معطّل — راجع مدير النظام'; await sb.auth.signOut({ scope: 'local' }); return; }
     S.me = me;
     const [{ data: aal }, { data: lf }] = await Promise.all([sb.auth.mfa.getAuthenticatorAssuranceLevel(), sb.auth.mfa.listFactors()]);
     const verified = ((lf && lf.totp) || []).filter((f) => f.status === 'verified');
@@ -427,7 +451,7 @@ async function startApp() {
       <div class="page" id="page"></div>
     </div></div>`;
   document.title = c.name || CFG.DEFAULT_NAME;
-  $('#logout').onclick = async () => { if (await confirmBox('تبي تسجل خروج؟', 'تسجيل خروج', false)) sb.auth.signOut(); };
+  $('#logout').onclick = async () => { if (await confirmBox('تبي تسجل خروج؟', 'تسجيل خروج', false)) sb.auth.signOut({ scope: 'local' }); };
   $('#theme').onclick = () => {
     const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = t; localStorage.setItem('theme', t);
@@ -1013,7 +1037,7 @@ function settingsCompany(sv) {
   const c = S.company, ro = false; // كل الموظفين يقدرون يعدّلون هوية الشركة
   sv.innerHTML = `<div class="card pad" style="max-width:720px">
     ${ro ? '<p class="muted" style="margin-bottom:14px">هذي الإعدادات يعدّلها مدير النظام فقط.</p>' : ''}
-    <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px"><div class="logo" style="width:64px;height:64px;font-size:24px;border-radius:16px">${c.logo_url ? `<img src="${esc(c.logo_url)}" alt="">` : esc(initials(c.name || CFG.DEFAULT_NAME))}</div>
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px"><div class="logo" style="width:64px;height:64px;font-size:24px;border-radius:16px"><img src="${esc(c.logo_url || 'logo.png')}" alt=""></div>
       ${ro ? '' : `<div><label class="btn sm">رفع الشعار<input type="file" id="lg" accept="image/*" hidden></label>${c.logo_url ? '<button class="btn sm ghost" id="lgr">إزالة</button>' : ''}<p class="muted" style="font-size:12px;margin-top:6px">صورة من اللابتوب أو الجوال (PNG/JPG/SVG حتى ٢ ميجا) — تطلع في القائمة وشاشة الدخول والفواتير</p></div>`}</div>
     <form id="cf"><div class="grid2">
       <label class="field" style="grid-column:1/-1"><span>اسم الشركة</span><input class="in" id="cn" value="${esc(c.name)}" maxlength="120" ${ro ? 'disabled' : ''}></label>
@@ -1086,6 +1110,8 @@ async function settingsTeam(sv) {
 
 /* ---------- التشغيل ---------- */
 (async function boot() {
+  await tabCheck();
+  sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { storage: window.sessionStorage, persistSession: true } });
   await loadCompany();
   sb.auth.onAuthStateChange((ev) => {
     if (ev === 'SIGNED_OUT') { S.me = null; setTimeout(gate, 0); }

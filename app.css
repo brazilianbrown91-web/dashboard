@@ -129,7 +129,8 @@ textarea.in { height: auto; min-height: 84px; padding: 10px 12px; resize: vertic
   width: 36px; height: 36px; border-radius: 10px; background: var(--acc); color: var(--acc-ink);
   display: grid; place-items: center; font-weight: 700; font-size: 16px; overflow: hidden; flex: none;
 }
-.logo img { width: 100%; height: 100%; object-fit: cover }
+.logo img { width: 100%; height: 100%; object-fit: contain }
+.logo:has(img) { background: transparent }
 .otp { display: flex; gap: 8px; direction: ltr; justify-content: center; margin: 6px 0 4px }
 .otp input {
   width: 46px; height: 52px; text-align: center; font-size: 22px; font-weight: 600; border-radius: 10px;
@@ -195,10 +196,12 @@ textarea.in { height: auto; min-height: 84px; padding: 10px 12px; resize: vertic
 .seg button.on { background: var(--card); color: var(--ink); box-shadow: var(--shadow) }
 
 /* ---------- KPIs والرسوم ---------- */
-.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-bottom: 14px }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px }
+@media (min-width: 1480px) { .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)) } }
+@media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 .kpi { padding: 16px 18px }
 .kpi span { color: var(--mut); font-size: 12.5px; font-weight: 500 }
-.kpi b { display: block; font-size: 24px; font-weight: 600; margin-top: 6px; letter-spacing: -.3px }
+.kpi b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; font-size: clamp(18px, 1.6vw, 24px); font-weight: 600; margin-top: 6px; letter-spacing: -.3px }
 .kpi small { color: var(--mut); font-size: 12px }
 .cols { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 14px }
 @media (max-width: 1000px) { .cols { grid-template-columns: 1fr } }
@@ -212,7 +215,7 @@ textarea.in { height: auto; min-height: 84px; padding: 10px 12px; resize: vertic
 .chart-empty { height: 240px; display: grid; place-items: center; text-align: center; color: var(--mut); font-size: 13px;
   background: repeating-linear-gradient(0deg, transparent 0 47px, var(--line) 47px 48px); border-radius: 10px }
 .chart-empty div { background: var(--card); padding: 8px 14px; border-radius: 8px }
-.bars-h .row { display: grid; grid-template-columns: 90px 1fr 80px; gap: 10px; align-items: center; margin-bottom: 10px; font-size: 12.5px }
+.bars-h .row { display: grid; grid-template-columns: 80px minmax(40px, 1fr) auto; gap: 10px; align-items: center; margin-bottom: 10px; font-size: 12.5px }
 .bars-h .track { height: 8px; background: var(--bg2); border-radius: 8px; overflow: hidden }
 .bars-h .track i { display: block; height: 100%; background: var(--acc); border-radius: 8px; transition: width .4s }
 .feed { list-style: none }
@@ -303,7 +306,8 @@ td.act { text-align: left; white-space: nowrap; width: 1% }
 .files li { display: flex; align-items: center; gap: 8px; background: var(--bg2); border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; font-size: 13px }
 .files li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 
-.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 13.5px; z-index: 70; box-shadow: var(--shadow); animation: pop .18s }
+.toasts { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none }
+.toast { pointer-events: auto; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 13.5px; z-index: 70; box-shadow: var(--shadow); animation: pop .18s }
 .toast.bad { background: var(--bad); color: #fff }
 .loading { color: var(--mut); padding: 40px; text-align: center }
 .setrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line) }
@@ -331,3 +335,9 @@ td.act { text-align: left; white-space: nowrap; width: 1% }
 @media print { #printArea { display: block } }
 .inv h1 { font-size: 26px; margin-bottom: 4px }
 .inv table th, .inv table td { border-bottom: 1px solid #ddd; color: #111; background: #fff }
+
+.bars-h .row > :last-child { white-space: nowrap; font-variant-numeric: tabular-nums }
+/* شبكة المؤشرات تتوزع حسب عددها بدون بطاقة يتيمة */
+.kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+@media (max-width: 1100px) { .kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+@media (max-width: 760px) { .kpis, .kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
