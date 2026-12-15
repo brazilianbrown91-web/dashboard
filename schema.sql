@@ -192,7 +192,7 @@ grant execute on function public.is_admin() to authenticated;
 -- هل النظام يحتاج تأسيس (ما فيه ولا مستخدم)؟ — تستخدمها شاشة الدخول
 create or replace function public.needs_setup()
 returns boolean language sql stable security definer set search_path = public as $$
-  select not exists (select 1 from auth.users);
+  select not exists (select 1 from public.profiles where role = 'admin');
 $$;
 grant execute on function public.needs_setup() to anon, authenticated;
 
