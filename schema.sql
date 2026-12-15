@@ -198,21 +198,16 @@ grant execute on function public.needs_setup() to anon, authenticated;
 
 -- ---------- منع التسجيل العام ----------
 -- أي مستخدم جديد لازم ينشأ من دالة السيرفر (تأسيس المدير أو إضافة موظف)
-create or replace function public.guard_signup()
-returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  if coalesce(new.raw_app_meta_data->>'created_by_server', '') <> 'true' then
-    raise exception 'التسجيل مقفل — الحسابات تنشأ من مدير النظام فقط';
-  end if;
-  return new;
-end $$;
+-- Supabase يحفظ app_metadata بعد إنشاء المستخدم، فالملف الشخصي ينشأ عند الإدراج أو التحديث
+-- وفقط لو الحساب منشأ من الخادم. أي تسجيل عام بدون ملف شخصي ما يقدر يدخل (is_ok + الواجهة).
 drop trigger if exists guard_signup on auth.users;
-create trigger guard_signup before insert on auth.users for each row execute function public.guard_signup();
-
-create or replace function public.on_user_created()
-returns trigger language plpgsql security definer set search_path = public as $$
+drop function if exists public.guard_signup();
+create or replace function public.on_user_created() returns trigger
+language plpgsql security definer set search_path = public as $$
 declare m jsonb := coalesce(new.raw_app_meta_data, '{}'::jsonb);
 begin
+  if coalesce(m->>'created_by_server','') <> 'true' then return new; end if;
+  if exists (select 1 from profiles where id = new.id) then return new; end if;
   insert into profiles (id, username, full_name, email, role, must_change_password)
   values (new.id,
           lower(coalesce(m->>'username', split_part(new.email, '@', 1))),
@@ -223,8 +218,8 @@ begin
   return new;
 end $$;
 drop trigger if exists on_user_created on auth.users;
-create trigger on_user_created after insert on auth.users for each row execute function public.on_user_created();
-revoke all on function public.guard_signup() from public, anon, authenticated;
+create trigger on_user_created after insert or update of raw_app_meta_data on auth.users
+  for each row execute function public.on_user_created();
 revoke all on function public.on_user_created() from public, anon, authenticated;
 
 -- ---------- دوال يناديها المستخدم ----------
