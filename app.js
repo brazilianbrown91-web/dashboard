@@ -69,7 +69,7 @@ function toast(t, bad) {
 }
 function arErr(e) {
   const m = String((e && (e.message || e.error_description || e.error)) || e || '').toLowerCase();
-  if (m.includes('invalid login credentials')) return 'الإيميل أو كلمة السر غلط';
+  if (m.includes('invalid login credentials')) return 'بيانات الدخول غير صحيحة';
   if (m.includes('banned') || m.includes('user is banned')) return 'هذا الحساب معطّل — راجع مدير النظام';
   if (m.includes('rate limit') || m.includes('too many')) return 'محاولات كثيرة — انتظر شوي وجرّب';
   if (m.includes('should be different')) return 'كلمة السر الجديدة لازم تختلف عن القديمة';
@@ -263,9 +263,9 @@ async function fnErr(error) {
 function renderLogin(note) {
   gateScreen(`
     <h1>تسجيل الدخول</h1>
-    <p class="sub">ادخل بالإيميل وكلمة السر اللي عطاك إياها مدير النظام</p>
+    <p class="sub">ادخل باسم المستخدم أو الإيميل وكلمة السر اللي عطاك إياها مدير النظام</p>
     <form id="f" novalidate>
-      <label class="field"><span>الإيميل</span><input class="in" id="email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <label class="field"><span>اسم المستخدم أو الإيميل</span><input class="in ltr" id="email" type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
       ${pwField('pw', 'كلمة السر', 'new-password')}
       <button class="btn pri wide" id="go">دخول</button>
       <p class="msg ${note && note.ok ? 'ok' : 'bad'}" id="m">${esc(note ? note.text || note : '')}</p>
@@ -276,11 +276,20 @@ function renderLogin(note) {
   clr(); setTimeout(clr, 120); setTimeout(clr, 600);
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
-    const email = $('#email').value.trim().toLowerCase(), password = $('#pw').value;
-    if (!email || !password) { $('#m').textContent = 'اكتب الإيميل وكلمة السر'; return; }
+    const id = toEn($('#email').value).trim().toLowerCase().replace(/^@/, ''), password = $('#pw').value;
+    if (!id || !password) { $('#m').textContent = 'اكتب اسم المستخدم أو الإيميل وكلمة السر'; return; }
     busy($('#go'), true, 'جاري الدخول…');
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) { busy($('#go'), false, 'دخول'); $('#m').className = 'msg bad'; $('#m').textContent = arErr(error); }
+    const failMsg = (t) => { busy($('#go'), false, 'دخول'); $('#m').className = 'msg bad'; $('#m').textContent = t; };
+    if (id.includes('@')) {   // إيميل: دخول مباشر
+      const { error } = await sb.auth.signInWithPassword({ email: id, password });
+      if (error) failMsg(arErr(error));
+      return;
+    }
+    // اسم مستخدم: الخادم يحوّله لإيميل ويرجع الجلسة بدون ما يكشف الإيميل
+    const { data, error } = await sb.functions.invoke('admin-users', { body: { action: 'login', username: id, password } });
+    if (error || !data || !data.access_token) return failMsg(error ? await fnErr(error) : (data && data.error) || 'بيانات الدخول غير صحيحة');
+    const { error: e2 } = await sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+    if (e2) failMsg(arErr(e2));
   };
 }
 

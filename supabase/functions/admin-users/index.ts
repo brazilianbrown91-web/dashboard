@@ -1,4 +1,5 @@
 // Edge Function: admin-users
+// - login: الدخول باسم المستخدم (يحوّل اليوزر لإيميل داخل الخادم)
 // - setup: تأسيس حساب المدير لأول مرة (يشتغل بس إذا ما فيه ولا مستخدم)
 // - create / set_active / reset_password / reset_2fa: للأدمن فقط (aal2)
 // مفتاح service_role متوفر تلقائياً في بيئة Supabase، ما ينكتب في أي ملف.
@@ -42,6 +43,31 @@ Deno.serve(async (req) => {
   let body: Record<string, any>;
   try { body = await req.json(); } catch { return fail('طلب غير صالح'); }
   const action = String(body.action || '');
+
+  /* ---------- الدخول باسم المستخدم ----------
+     نحوّل اليوزر لإيميل هنا في الخادم ونسجّل الدخول، والإيميل ما يرجع للمتصفح أبداً.
+     أي خطأ (يوزر غير موجود أو كلمة سر غلط) يرجع نفس الرسالة عشان ما نكشف وش الموجود. */
+  if (action === 'login') {
+    const BAD = 'بيانات الدخول غير صحيحة';
+    const username = String(body.username || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!USERNAME.test(username) || !password || password.length > 72) return fail(BAD, 400);
+    const { data: prof } = await admin.from('profiles').select('email').eq('username', username).maybeSingle();
+    const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+    const pub = createClient(URL_, ANON, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: ip ? { 'X-Forwarded-For': ip } : {} },
+    });
+    // حتى لو اليوزر مو موجود نجرب بإيميل وهمي، عشان وقت الرد يكون متقارب
+    const { data, error } = await pub.auth.signInWithPassword({ email: prof?.email || `${crypto.randomUUID()}@invalid.local`, password });
+    if (error || !data.session) {
+      const tooMany = error && (error.status === 429 || /rate/i.test(error.message));
+      // "معطّل" يطلع بس لو كلمة السر صحيحة (Supabase يتحقق منها قبل الحظر)
+      const banned = error && /banned/i.test(error.message);
+      return fail(tooMany ? 'محاولات كثيرة، انتظر شوي وجرب' : banned ? 'هذا الحساب معطّل — راجع مدير النظام' : BAD, tooMany ? 429 : 400);
+    }
+    return json({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+  }
 
   /* ---------- تأسيس المدير (أول تشغيل) ---------- */
   if (action === 'setup') {
