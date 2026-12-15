@@ -47,6 +47,7 @@ const P = {
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   dl: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   clip: '<path d="m21 11-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/>',
   folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -264,34 +265,94 @@ async function fnErr(error) {
 
 function renderLogin(note) {
   gateScreen(`
-    <h1>تسجيل الدخول</h1>
-    <p class="sub">ادخل باسم المستخدم أو الإيميل وكلمة السر اللي عطاك إياها مدير النظام</p>
+    <h1 id="lt">تسجيل الدخول</h1>
+    <p class="sub" id="ls">ادخل باسم المستخدم أو الإيميل وكلمة السر اللي عطاك إياها مدير النظام</p>
     <form id="f" novalidate>
       <label class="field"><span>اسم المستخدم أو الإيميل</span><input class="in ltr" id="email" type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
-      ${pwField('pw', 'كلمة السر', 'new-password')}
+      <div class="field morph" id="pwf">
+        <div class="flabel"><span id="pl">كلمة السر</span><button type="button" class="link" id="back" hidden>رجوع لكلمة السر</button></div>
+        <div class="slot" id="slot">
+          <div class="pwrow" id="pwbox"><input class="in" id="pw" type="password" autocomplete="new-password" required><button type="button" class="eye" data-eye="pw" aria-label="إظهار">${ic('eye')}</button></div>
+        </div>
+      </div>
       <button class="btn pri wide" id="go">دخول</button>
       <p class="msg ${note && note.ok ? 'ok' : 'bad'}" id="m">${esc(note ? note.text || note : '')}</p>
     </form>`);
   // نمنع المتصفح يعبّي بيانات آخر حساب تلقائياً: الحقول تبدأ فاضية دايماً
   let touched = false; ['focusin', 'keydown', 'pointerdown', 'paste'].forEach((t) => $('#f').addEventListener(t, () => { touched = true; }, { once: true }));
-  const clr = () => { const e = $('#email'), p = $('#pw'); if (e && !touched) { e.value = ''; p.value = ''; } };
+  const clr = () => { const e = $('#email'), p = $('#pw'); if (e && p && !touched) { e.value = ''; p.value = ''; } };
   clr(); setTimeout(clr, 120); setTimeout(clr, 600);
+
+  let mode = 'pw', factorId = null, otp = null, running = false;
+  const msg = (t, ok) => { $('#m').className = 'msg ' + (ok ? 'ok' : 'bad'); $('#m').textContent = t || ''; };
+  const btn = (label, loading) => { const b = $('#go'); b.disabled = !!loading; b.innerHTML = loading ? `<span class="spin"></span>${label}` : label; };
+
+  // الخطوة ٢: خانة كلمة السر تتحول لمربعات الرمز في نفس المكان
+  const toOtp = () => {
+    mode = 'otp'; msg('');
+    $('#lt').textContent = 'التحقق بخطوتين'; $('#ls').textContent = 'اكتب الرمز المكوّن من ٦ أرقام من تطبيق المصادقة في جوالك';
+    $('#email').readOnly = true; $('#email').classList.add('locked');
+    $('#pl').textContent = 'رمز التحقق'; $('#back').hidden = false;
+    const slot = $('#slot'); slot.classList.add('splitting');
+    setTimeout(() => {
+      slot.innerHTML = '<div class="otp split" id="otp"></div>'; slot.classList.remove('splitting');
+      otp = otpBoxes($('#otp'), verify);
+    }, 220);
+    btn('تحقق');
+  };
+  // الرجوع: نطلع من الجلسة المؤقتة ونرجع خانة كلمة السر
+  const toPw = async () => {
+    mode = 'pw'; S.inlineAuth = true; await sb.auth.signOut({ scope: 'local' }); S.inlineAuth = false;
+    $('#lt').textContent = 'تسجيل الدخول'; $('#ls').textContent = 'ادخل باسم المستخدم أو الإيميل وكلمة السر اللي عطاك إياها مدير النظام';
+    $('#email').readOnly = false; $('#email').classList.remove('locked');
+    $('#pl').textContent = 'كلمة السر'; $('#back').hidden = true;
+    $('#slot').innerHTML = `<div class="pwrow" id="pwbox"><input class="in" id="pw" type="password" autocomplete="new-password" required><button type="button" class="eye" data-eye="pw" aria-label="إظهار">${ic('eye')}</button></div>`;
+    btn('دخول'); msg(''); $('#pw').focus();
+  };
+  $('#back').onclick = toPw;
+
+  // دخول ناجح: علامة خضراء، "جاري الدخول"، وبعدها انتقال ناعم للوحة
+  const success = () => {
+    $('#lt').textContent = 'تم التحقق'; $('#ls').textContent = 'أهلاً بك من جديد';
+    $('#back').hidden = true;
+    $('#slot').innerHTML = `<div class="verified">${ic('check')}تم التحقق</div>`;
+    btn('جاري الدخول…', true);
+    setTimeout(() => { const g = $('.gate'); if (g) g.classList.add('leaving'); }, 650);
+    setTimeout(() => { S.inlineAuth = false; S.enterAnim = true; gate(); }, 1000);
+  };
+
+  async function verify(code) {
+    if (running || !code || code.length !== 6) return; running = true;
+    $('#otp').classList.add('busy'); btn('جاري التحقق…', true); msg('');
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
+    running = false; $('#otp') && $('#otp').classList.remove('busy');
+    if (error) { btn('تحقق'); msg(arErr(error)); const o = $('#otp'); o.classList.add('shake'); setTimeout(() => o.classList.remove('shake'), 400); otp.clear(); return; }
+    success();
+  }
+
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
+    if (mode === 'otp') return verify(otp && otp.get());
     const id = toEn($('#email').value).trim().toLowerCase().replace(/^@/, ''), password = $('#pw').value;
-    if (!id || !password) { $('#m').textContent = 'اكتب اسم المستخدم أو الإيميل وكلمة السر'; return; }
-    busy($('#go'), true, 'جاري الدخول…');
-    const failMsg = (t) => { busy($('#go'), false, 'دخول'); $('#m').className = 'msg bad'; $('#m').textContent = t; };
+    if (!id || !password) { msg('اكتب اسم المستخدم أو الإيميل وكلمة السر'); return; }
+    btn('جاري الدخول…', true); msg('');
+    const failMsg = (t) => { S.inlineAuth = false; btn('دخول'); msg(t); };
+    S.inlineAuth = true;   // نمسك الشاشة هنا بدل ما ينتقل تلقائياً
     if (id.includes('@')) {   // إيميل: دخول مباشر
       const { error } = await sb.auth.signInWithPassword({ email: id, password });
-      if (error) failMsg(arErr(error));
-      return;
+      if (error) return failMsg(arErr(error));
+    } else {
+      // اسم مستخدم: الخادم يحوّله لإيميل ويرجع الجلسة بدون ما يكشف الإيميل
+      const { data, error } = await sb.functions.invoke('admin-users', { body: { action: 'login', username: id, password } });
+      if (error || !data || !data.access_token) return failMsg(error ? await fnErr(error) : (data && data.error) || 'بيانات الدخول غير صحيحة');
+      const { error: e2 } = await sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+      if (e2) return failMsg(arErr(e2));
     }
-    // اسم مستخدم: الخادم يحوّله لإيميل ويرجع الجلسة بدون ما يكشف الإيميل
-    const { data, error } = await sb.functions.invoke('admin-users', { body: { action: 'login', username: id, password } });
-    if (error || !data || !data.access_token) return failMsg(error ? await fnErr(error) : (data && data.error) || 'بيانات الدخول غير صحيحة');
-    const { error: e2 } = await sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
-    if (e2) failMsg(arErr(e2));
+    // عنده مصادقة ثنائية مربوطة؟ نكمل في نفس البطاقة. ما عنده (أول دخول)؟ نكمل الإعداد العادي
+    const { data: f } = await sb.auth.mfa.listFactors();
+    const totp = ((f && f.totp) || []).find((x) => x.status === 'verified');
+    if (totp) { factorId = totp.id; toOtp(); return; }
+    S.inlineAuth = false; gate();
   };
 }
 
@@ -448,7 +509,8 @@ async function loadTeam() {
 async function startApp() {
   await loadTeam();
   const c = S.company || {};
-  root().innerHTML = `<div class="shell">
+  const enter = S.enterAnim; S.enterAnim = false;
+  root().innerHTML = `<div class="shell${enter ? ' entering' : ''}">
     <aside class="side" id="side">
       ${brandHTML()}
       <nav class="nav">${NAV.map((n) => n.sep ? '<div class="sep"></div>' : `<a href="#/${n.r}" data-r="${n.r}">${ic(n.i)}${esc(n.t)}</a>`).join('')}</nav>
@@ -1129,6 +1191,7 @@ async function settingsTeam(sv) {
   sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { storage: window.sessionStorage, persistSession: true } });
   await loadCompany();
   sb.auth.onAuthStateChange((ev) => {
+    if (S.inlineAuth) return;   // شاشة الدخول ماسكة الخطوات بنفسها
     if (ev === 'SIGNED_OUT') { S.me = null; setTimeout(gate, 0); }
     if (ev === 'SIGNED_IN') setTimeout(() => { if (!$('#page')) gate(); }, 0);   // التحقق وتغيير كلمة السر ينادون gate بنفسهم
   });

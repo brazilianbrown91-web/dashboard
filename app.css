@@ -341,3 +341,30 @@ td.act { text-align: left; white-space: nowrap; width: 1% }
 .kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)) }
 @media (max-width: 1100px) { .kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 @media (max-width: 760px) { .kpis, .kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+
+/* ---------- دخول بخطوة وحدة: كلمة السر تتحول لمربعات الرمز ---------- */
+.flabel { display: flex; justify-content: space-between; align-items: center }
+.link { background: none; border: 0; padding: 0; color: var(--acc); font: inherit; font-size: 12.5px; cursor: pointer }
+.link:hover { text-decoration: underline }
+.in.locked { opacity: .65; pointer-events: none }
+.slot { min-height: 46px; transition: opacity .2s }
+.slot.splitting .pwrow { animation: squeeze .22s ease-in forwards }
+@keyframes squeeze { to { transform: scaleX(.85); opacity: 0; filter: blur(2px) } }
+.otp.split { justify-content: space-between; margin: 0 }
+.otp.split input { animation: popin .32s cubic-bezier(.2, .9, .3, 1.2) backwards }
+.otp.split input:nth-child(2) { animation-delay: .03s } .otp.split input:nth-child(3) { animation-delay: .06s }
+.otp.split input:nth-child(4) { animation-delay: .09s } .otp.split input:nth-child(5) { animation-delay: .12s }
+.otp.split input:nth-child(6) { animation-delay: .15s }
+@keyframes popin { from { transform: scale(.6); opacity: 0 } }
+.otp.busy input { opacity: .55 }
+.otp.shake { animation: shake .36s }
+@keyframes shake { 20%, 60% { transform: translateX(-6px) } 40%, 80% { transform: translateX(6px) } }
+.verified { height: 46px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600;
+  color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 55%, transparent); animation: popin .3s ease-out }
+.verified svg { width: 18px; height: 18px; stroke-width: 2.4 }
+.spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; margin-inline-end: 8px; vertical-align: -2px; animation: rot .7s linear infinite }
+@keyframes rot { to { transform: rotate(360deg) } }
+.gate.leaving .box { transition: transform .35s ease, opacity .35s ease, filter .35s ease; transform: scale(.96); opacity: 0; filter: blur(6px) }
+.shell.entering { animation: enter .45s ease-out }
+@keyframes enter { from { opacity: 0; filter: blur(8px); transform: scale(1.01) } }
+@media (prefers-reduced-motion: reduce) { .otp.split input, .verified, .shell.entering, .slot.splitting .pwrow { animation: none } .gate.leaving .box { transition: none } }
