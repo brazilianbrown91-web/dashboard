@@ -263,26 +263,36 @@ async function fnErr(error) {
   try { const j = await error.context.json(); return j.error || arErr(error); } catch { return arErr(error); }
 }
 
-// نغمة نجاح ناعمة (نوتتين صاعدة مثل أجراس الأنظمة) — تتولد بالكود بدون ملف صوت
-function chime() {
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    const ctx = chime.ctx || (chime.ctx = new AC()); if (ctx.state === 'suspended') ctx.resume();
-    const t0 = ctx.currentTime + 0.02, out = ctx.createGain(); out.gain.value = 0.18; out.connect(ctx.destination);
-    [[880, 0], [1318.5, 0.11]].forEach(([f, d]) => {           // A5 ثم E6
-      [1, 2].forEach((h, k) => {                               // نغمة أساسية + توافقية خفيفة
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'sine'; o.frequency.value = f * h;
-        g.gain.setValueAtTime(0, t0 + d); g.gain.linearRampToValueAtTime(k ? 0.12 : 0.5, t0 + d + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + (k ? 0.35 : 0.9));
-        o.connect(g); g.connect(out); o.start(t0 + d); o.stop(t0 + d + 1);
-      });
-    });
-  } catch { /* الصوت إضافة، ما يوقف الدخول لو فشل */ }
-}
-// نجهّز الصوت مع أول ضغطة (المتصفحات تمنع الصوت قبل تفاعل المستخدم)
-document.addEventListener('pointerdown', () => { const AC = window.AudioContext || window.webkitAudioContext; if (AC && !chime.ctx) { try { chime.ctx = new AC(); } catch {} } }, { once: true });
-document.addEventListener('keydown', () => { if (chime.ctx && chime.ctx.state === 'suspended') chime.ctx.resume(); }, { once: true });
+/* ---------- أصوات الدخول (تتولد بالكود، بدون ملفات) ----------
+   tick: نقرة خفيفة مع كل حرف • step: انتقال لخطوة الرمز • success: نغمة النجاح • error: تنبيه هادي */
+const sfx = (() => {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ctx = null, lastTick = 0;
+  // المتصفحات (خصوصاً آيفون) ما تسمح بالصوت إلا بعد لمسة أو ضغطة زر من المستخدم:
+  // مع كل تفاعل نتأكد إن الصوت "مفتوح"
+  const unlock = () => {
+    if (!AC) return;
+    try {
+      if (!ctx) ctx = new AC();
+      if (ctx.state !== 'running') ctx.resume();
+      const b = ctx.createBuffer(1, 1, 22050), src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(0);
+    } catch {}
+  };
+  ['pointerdown', 'touchstart', 'keydown'].forEach((t) => document.addEventListener(t, unlock, { capture: true, passive: true }));
+  const tone = (f, at, dur, vol, type = 'sine') => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + at;
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.05); return o;
+  };
+  const play = (fn) => { try { if (!ctx) unlock(); if (!ctx) return; if (ctx.state !== 'running') ctx.resume(); fn(); } catch {} };
+  return {
+    tick: () => { const n = performance.now(); if (n - lastTick < 35) return; lastTick = n; play(() => tone(1900 + Math.random() * 300, 0, 0.045, 0.05, 'triangle')); },
+    step: () => play(() => { const o = tone(520, 0, 0.28, 0.12); o.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.22); tone(1960, 0.05, 0.2, 0.03); }),
+    success: () => play(() => { [[880, 0], [1108.7, 0.09], [1318.5, 0.18]].forEach(([f, d]) => { tone(f, d, 0.9, 0.22); tone(f * 2, d, 0.35, 0.05); }); }),
+    error: () => play(() => { tone(330, 0, 0.18, 0.16, 'triangle'); tone(247, 0.12, 0.26, 0.16, 'triangle'); }),
+  };
+})();
 
 function renderLogin(note) {
   gateScreen(`
@@ -303,6 +313,8 @@ function renderLogin(note) {
   let touched = false; ['focusin', 'keydown', 'pointerdown', 'paste'].forEach((t) => $('#f').addEventListener(t, () => { touched = true; }, { once: true }));
   const clr = () => { const e = $('#email'), p = $('#pw'); if (e && p && !touched) { e.value = ''; p.value = ''; } };
   clr(); setTimeout(clr, 120); setTimeout(clr, 600);
+  // نقرة خفيفة مع كل حرف ينكتب (اليوزر، كلمة السر، ومربعات الرمز)
+  $('#f').addEventListener('input', (e) => { if (e.isTrusted && e.target.matches('input') && (!e.inputType || e.inputType.startsWith('insert'))) sfx.tick(); });
 
   let mode = 'pw', factorId = null, otp = null, running = false;
   const msg = (t, ok) => { $('#m').className = 'msg ' + (ok ? 'ok' : 'bad'); $('#m').textContent = t || ''; };
@@ -310,6 +322,7 @@ function renderLogin(note) {
 
   // الخطوة ٢: خانة كلمة السر تتحول لمربعات الرمز في نفس المكان
   const toOtp = () => {
+    sfx.step();
     mode = 'otp'; msg('');
     $('#lt').textContent = 'التحقق بخطوتين'; $('#ls').textContent = 'اكتب الرمز المكوّن من ٦ أرقام من تطبيق المصادقة في جوالك';
     $('#email').readOnly = true; $('#email').classList.add('locked');
@@ -334,7 +347,7 @@ function renderLogin(note) {
 
   // دخول ناجح: علامة خضراء، "جاري الدخول"، وبعدها انتقال ناعم للوحة
   const success = () => {
-    chime();
+    sfx.success();
     $('#lt').textContent = 'تم التحقق'; $('#ls').textContent = 'أهلاً بك من جديد';
     $('#back').hidden = true;
     $('#slot').innerHTML = `<div class="verified">${ic('check')}تم التحقق</div>`;
@@ -348,7 +361,7 @@ function renderLogin(note) {
     $('#otp').classList.add('busy'); btn('جاري التحقق…', true); msg('');
     const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
     running = false; $('#otp') && $('#otp').classList.remove('busy');
-    if (error) { btn('تحقق'); msg(arErr(error)); const o = $('#otp'); o.classList.add('shake'); setTimeout(() => o.classList.remove('shake'), 400); otp.clear(); return; }
+    if (error) { sfx.error(); btn('تحقق'); msg(arErr(error)); const o = $('#otp'); o.classList.add('shake'); setTimeout(() => o.classList.remove('shake'), 400); otp.clear(); return; }
     success();
   }
 
@@ -358,7 +371,7 @@ function renderLogin(note) {
     const id = toEn($('#email').value).trim().toLowerCase().replace(/^@/, ''), password = $('#pw').value;
     if (!id || !password) { msg('اكتب اسم المستخدم أو الإيميل وكلمة السر'); return; }
     btn('جاري الدخول…', true); msg('');
-    const failMsg = (t) => { S.inlineAuth = false; btn('دخول'); msg(t); };
+    const failMsg = (t) => { sfx.error(); S.inlineAuth = false; btn('دخول'); msg(t); };
     S.inlineAuth = true;   // نمسك الشاشة هنا بدل ما ينتقل تلقائياً
     if (id.includes('@')) {   // إيميل: دخول مباشر
       const { error } = await sb.auth.signInWithPassword({ email: id, password });
