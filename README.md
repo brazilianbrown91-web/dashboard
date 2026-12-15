@@ -109,9 +109,3 @@ icon.svg / *.png      الشعار والأيقونات
 4. يُفضّل إيقاف التسجيل العام: Authentication ← Sign In / Providers ← إلغاء «Allow new users to sign up».
 5. عدّل `config.js` برابط المشروع والمفتاح العام (anon).
 6. انشر المجلد على Vercel (ملفات ثابتة)، وافتح الرابط: تظهر شاشة إعداد المدير مرة وحدة.
-
-## التشغيل محلياً
-```bash
-python3 -m http.server 8080
-```
-ثم افتح http://localhost:8080
