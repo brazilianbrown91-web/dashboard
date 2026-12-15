@@ -263,6 +263,27 @@ async function fnErr(error) {
   try { const j = await error.context.json(); return j.error || arErr(error); } catch { return arErr(error); }
 }
 
+// نغمة نجاح ناعمة (نوتتين صاعدة مثل أجراس الأنظمة) — تتولد بالكود بدون ملف صوت
+function chime() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const ctx = chime.ctx || (chime.ctx = new AC()); if (ctx.state === 'suspended') ctx.resume();
+    const t0 = ctx.currentTime + 0.02, out = ctx.createGain(); out.gain.value = 0.18; out.connect(ctx.destination);
+    [[880, 0], [1318.5, 0.11]].forEach(([f, d]) => {           // A5 ثم E6
+      [1, 2].forEach((h, k) => {                               // نغمة أساسية + توافقية خفيفة
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = f * h;
+        g.gain.setValueAtTime(0, t0 + d); g.gain.linearRampToValueAtTime(k ? 0.12 : 0.5, t0 + d + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + (k ? 0.35 : 0.9));
+        o.connect(g); g.connect(out); o.start(t0 + d); o.stop(t0 + d + 1);
+      });
+    });
+  } catch { /* الصوت إضافة، ما يوقف الدخول لو فشل */ }
+}
+// نجهّز الصوت مع أول ضغطة (المتصفحات تمنع الصوت قبل تفاعل المستخدم)
+document.addEventListener('pointerdown', () => { const AC = window.AudioContext || window.webkitAudioContext; if (AC && !chime.ctx) { try { chime.ctx = new AC(); } catch {} } }, { once: true });
+document.addEventListener('keydown', () => { if (chime.ctx && chime.ctx.state === 'suspended') chime.ctx.resume(); }, { once: true });
+
 function renderLogin(note) {
   gateScreen(`
     <h1 id="lt">تسجيل الدخول</h1>
@@ -313,6 +334,7 @@ function renderLogin(note) {
 
   // دخول ناجح: علامة خضراء، "جاري الدخول"، وبعدها انتقال ناعم للوحة
   const success = () => {
+    chime();
     $('#lt').textContent = 'تم التحقق'; $('#ls').textContent = 'أهلاً بك من جديد';
     $('#back').hidden = true;
     $('#slot').innerHTML = `<div class="verified">${ic('check')}تم التحقق</div>`;
