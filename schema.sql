@@ -335,3 +335,16 @@ returns void language sql security definer set search_path = public, private as 
 $$;
 revoke all on function public.snapshot_temp_password(uuid) from public, anon, authenticated;
 grant execute on function public.snapshot_temp_password(uuid) to service_role;
+
+-- ---------- فهارس للروابط بين الجداول (أداء) ----------
+create index if not exists deals_client_idx on public.deals(client_id);
+create index if not exists deals_owner_idx on public.deals(owner_id);
+create index if not exists invoices_client_idx on public.invoices(client_id);
+create index if not exists clients_created_by_idx on public.clients(created_by);
+create index if not exists contacts_created_by_idx on public.contacts(created_by);
+create index if not exists deals_created_by_idx on public.deals(created_by);
+create index if not exists expenses_created_by_idx on public.expenses(created_by);
+create index if not exists invoices_created_by_idx on public.invoices(created_by);
+create index if not exists projects_created_by_idx on public.projects(created_by);
+create index if not exists revenues_created_by_idx on public.revenues(created_by);
+create index if not exists tasks_created_by_idx on public.tasks(created_by);

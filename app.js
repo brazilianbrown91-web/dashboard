@@ -65,6 +65,7 @@ function toast(t, bad) {
   const el = document.createElement('div');
   el.className = 'toast' + (bad ? ' bad' : ''); el.textContent = t;
   let box = $('.toasts'); if (!box) { box = document.createElement('div'); box.className = 'toasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
+  [...box.children].forEach((x) => { if (x.textContent === t) x.remove(); });  // نفس الرسالة ما تتكرر فوق بعض
   box.appendChild(el); while (box.children.length > 3) box.firstChild.remove(); setTimeout(() => el.remove(), 3200);
 }
 function arErr(e) {
@@ -108,7 +109,8 @@ async function q(promise) {
   return count != null && data == null ? count : data;
 }
 function csv(name, rows, cols) {
-  const cell = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  // نمنع Excel يفسّر النص كمعادلة (CSV injection) — الأرقام السالبة تبقى أرقام
+  const cell = (v) => { let s = String(v ?? ''); if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && isNaN(+s))) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const out = [cols.map((c) => cell(c.label)).join(',')].concat(rows.map((r) => cols.map((c) => cell(c.get(r))).join(','))).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + out], { type: 'text/csv;charset=utf-8' }));
@@ -271,7 +273,7 @@ function renderLogin(note) {
       <p class="msg ${note && note.ok ? 'ok' : 'bad'}" id="m">${esc(note ? note.text || note : '')}</p>
     </form>`);
   // نمنع المتصفح يعبّي بيانات آخر حساب تلقائياً: الحقول تبدأ فاضية دايماً
-  let touched = false; ['keydown', 'pointerdown', 'paste'].forEach((t) => $('#f').addEventListener(t, () => { touched = true; }, { once: true }));
+  let touched = false; ['focusin', 'keydown', 'pointerdown', 'paste'].forEach((t) => $('#f').addEventListener(t, () => { touched = true; }, { once: true }));
   const clr = () => { const e = $('#email'), p = $('#pw'); if (e && !touched) { e.value = ''; p.value = ''; } };
   clr(); setTimeout(clr, 120); setTimeout(clr, 600);
   $('#f').onsubmit = async (e) => {
@@ -691,6 +693,7 @@ async function taskForm(t) {
       if (isNew) return;
       const sync = async () => { await q(sb.from('tasks').update({ attachments: files }).eq('id', t.id)); t.attachments = files; $('#flist', ov).innerHTML = fileList(); };
       $('#fup', ov).onchange = async (e) => {
+        const before = files.length;
         for (const f of e.target.files) {
           if (f.size > 25 * 1024 * 1024) { toast(`${f.name}: أكبر من ٢٥ ميجا`, true); continue; }
           const path = `tasks/${t.id}/${Date.now()}-${f.name.replace(/[^\w.\-]+/g, '_')}`;
@@ -698,7 +701,7 @@ async function taskForm(t) {
           if (error) { toast(arErr(error), true); continue; }
           files = files.concat({ path, name: f.name, size: f.size });
         }
-        e.target.value = ''; await sync(); toast('تم رفع المرفقات ✓');
+        const added = files.length - before; e.target.value = ''; if (added) { await sync(); toast(added > 1 ? `تم رفع ${added} مرفقات ✓` : 'تم رفع المرفق ✓'); }
       };
       $('#flist', ov).onclick = async (e) => {
         const dl = e.target.closest('[data-dl]'), rm = e.target.closest('[data-rm]');
@@ -920,6 +923,7 @@ function invoiceForm(inv, clients, invoices) {
     ],
     extra,
     async onSave(v, ov) {
+      $$('#irows input[data-i]', ov).forEach((el) => { const it = items[+el.dataset.i]; if (it) it[el.dataset.k] = el.dataset.k === 'description' ? el.value : toEn(el.value); });
       const clean = items.filter((it) => it.description.trim() || +it.price);
       if (!clean.length) throw new Error('أضف بند واحد على الأقل');
       const c = calc(v.tax_rate);
@@ -930,11 +934,13 @@ function invoiceForm(inv, clients, invoices) {
     onDelete: inv ? async () => { await q(sb.from('invoices').delete().eq('id', inv.id)); route(); } : null,
     after(ov) {
       const rateIn = ov.querySelector('[name=tax_rate]');
-      const tot = () => { const c = calc(rateIn.value); $('#tot', ov).innerHTML = `<div><span>المجموع</span><b class="num">${money(c.sub)}</b></div><div><span>الضريبة (${numf(+rateIn.value || 0)}٪)</span><b class="num">${money(c.tax)}</b></div><div class="t"><span>الإجمالي</span><span class="num">${money(c.total)}</span></div>`; };
+      const tot = () => { pull(); const c = calc(rateIn.value); $('#tot', ov).innerHTML = `<div><span>المجموع</span><b class="num">${money(c.sub)}</b></div><div><span>الضريبة (${numf(+rateIn.value || 0)}٪)</span><b class="num">${money(c.tax)}</b></div><div class="t"><span>الإجمالي</span><span class="num">${money(c.total)}</span></div>`; };
+      // نقرأ القيم من الحقول نفسها قبل أي إعادة رسم، عشان ما يضيع شي انكتب بسرعة
+      const pull = () => $$('#irows input[data-i]', ov).forEach((el) => { const it = items[+el.dataset.i]; if (it) it[el.dataset.k] = el.dataset.k === 'description' ? el.value : toEn(el.value); });
       const redraw = () => { $('#irows', ov).innerHTML = rowsHTML(); tot(); };
       $('#irows', ov).oninput = (e) => { const i = e.target.dataset.i; if (i == null) return; items[i][e.target.dataset.k] = e.target.dataset.k === 'description' ? e.target.value : toEn(e.target.value); $(`[data-line="${i}"]`, ov).textContent = money((+items[i].qty || 0) * (+items[i].price || 0)); tot(); };
-      $('#irows', ov).onclick = (e) => { const b = e.target.closest('[data-rmi]'); if (b) { items.splice(+b.dataset.rmi, 1); if (!items.length) items.push({ description: '', qty: 1, price: 0 }); redraw(); } };
-      $('#addi', ov).onclick = () => { items.push({ description: '', qty: 1, price: 0 }); redraw(); $$('#irows input[data-k=description]', ov).pop().focus(); };
+      $('#irows', ov).onclick = (e) => { const b = e.target.closest('[data-rmi]'); if (b) { pull(); items.splice(+b.dataset.rmi, 1); if (!items.length) items.push({ description: '', qty: 1, price: 0 }); redraw(); } };
+      $('#addi', ov).onclick = () => { pull(); items.push({ description: '', qty: 1, price: 0 }); redraw(); $$('#irows input[data-k=description]', ov).pop().focus(); };
       rateIn.oninput = tot; tot();
       if (inv) { const pb = document.createElement('button'); pb.type = 'button'; pb.className = 'btn'; pb.innerHTML = ic('print') + 'طباعة / PDF'; pb.onclick = () => printInvoice(inv, clients); ov.querySelector('footer .r').prepend(pb); }
     },
