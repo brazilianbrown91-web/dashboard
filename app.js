@@ -338,13 +338,20 @@ async function renderEnroll(step) {
     <h1>اربط المصادقة الثنائية</h1>
     <p class="sub">خطوة إجبارية لحماية حسابك. امسح الرمز بتطبيق المصادقة في جوالك:
       <b>كلمات السر</b> في آيفون، أو <b>Google Authenticator</b>، أو <b>Microsoft Authenticator</b>.</p>
-    <div class="qr"><img src="${data.totp.qr_code}" alt="رمز QR للربط">
+    <div class="qr"><img id="qrimg" alt="رمز QR للربط">
       <div><small class="muted">ما تقدر تمسح؟ اكتب هذا المفتاح يدوياً في التطبيق:</small><code id="secret">${esc(data.totp.secret)}</code>
       <button class="btn sm" id="copy" style="margin-top:8px">نسخ المفتاح</button></div></div>
     <form id="f" novalidate><span class="muted" style="font-size:12.5px">بعد الربط، اكتب الرمز اللي يطلع في التطبيق:</span>
       <div class="otp" id="otp"></div>
       <button class="btn pri wide" id="go" style="margin-top:14px">تأكيد الربط والدخول</button><p class="msg bad" id="m"></p></form>
     <button class="btn ghost wide" id="out" style="margin-top:6px">تسجيل خروج</button>`, step);
+  { // qr_code ممكن يكون SVG خام داخل data URI، نرمّزه عشان ما يكسر الصورة
+    let qr = String(data.totp.qr_code || '');
+    const mm = qr.match(/^data:image\/svg\+xml;(?:utf-?8,|charset=utf-?8,)?(.*)$/is);
+    if (mm && !qr.includes(';base64,')) qr = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mm[1].trim().startsWith('<') ? mm[1] : decodeURIComponent(mm[1]));
+    else if (qr.trim().startsWith('<svg')) qr = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr);
+    $('#qrimg').src = qr;
+  }
   $('#copy').onclick = () => navigator.clipboard.writeText(data.totp.secret).then(() => toast('تم النسخ'));
   $('#out').onclick = () => sb.auth.signOut();
   let running = false;
