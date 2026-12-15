@@ -5,7 +5,8 @@
    ===================================================================== */
 'use strict';
 const CFG = window.APP_CONFIG;
-const sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+// الجلسة محفوظة في sessionStorage: كل تبويب/نافذة جديدة تبدأ بتسجيل دخول، وتنتهي بإغلاقها
+const sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { storage: window.sessionStorage, persistSession: true } });
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -340,7 +341,8 @@ async function renderEnroll(step) {
       <b>كلمات السر</b> في آيفون، أو <b>Google Authenticator</b>، أو <b>Microsoft Authenticator</b>.</p>
     <div class="qr"><img id="qrimg" alt="رمز QR للربط">
       <div><small class="muted">ما تقدر تمسح؟ اكتب هذا المفتاح يدوياً في التطبيق:</small><code id="secret">${esc(data.totp.secret)}</code>
-      <button class="btn sm" id="copy" style="margin-top:8px">نسخ المفتاح</button></div></div>
+      <button class="btn sm" id="copy" style="margin-top:8px">نسخ المفتاح</button>
+      ${data.totp.uri ? `<a class="btn sm pri" href="${esc(data.totp.uri)}" style="margin-top:8px">فتح في تطبيق المصادقة (من الجوال)</a>` : ''}</div></div>
     <form id="f" novalidate><span class="muted" style="font-size:12.5px">بعد الربط، اكتب الرمز اللي يطلع في التطبيق:</span>
       <div class="otp" id="otp"></div>
       <button class="btn pri wide" id="go" style="margin-top:14px">تأكيد الربط والدخول</button><p class="msg bad" id="m"></p></form>
@@ -949,7 +951,7 @@ async function viewSettings(page, sub) {
   const tabs = [['profile', 'الملف الشخصي', 'user'], ['security', 'الأمان', 'lock'], ['company', 'هوية الشركة', 'build']];
   if (isAdmin()) tabs.push(['team', 'إدارة الموظفين', 'team']);      // الموظف ما يشوفها أبداً
   let tab = tabs.find((t) => t[0] === sub) ? sub : 'profile';
-  page.innerHTML = `<div class="phead"><div><h3>الإعدادات</h3><p>ملفك الشخصي، الأمان${isAdmin() ? '، هوية الشركة، والفريق' : ''}</p></div></div>
+  page.innerHTML = `<div class="phead"><div><h3>الإعدادات</h3><p>ملفك الشخصي، الأمان، هوية الشركة${isAdmin() ? '، والفريق' : ''}</p></div></div>
     <div class="tabs">${tabs.map(([k, t]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div><div id="sv"></div>`;
   $$('.tabs button', page).forEach((b) => (b.onclick = () => { location.hash = '#/settings/' + b.dataset.t; }));
   const sv = $('#sv');
@@ -1008,11 +1010,11 @@ async function settingsSecurity(sv) {
 const CURRENCIES = { SAR: 'ريال سعودي (SAR)', AED: 'درهم إماراتي (AED)', KWD: 'دينار كويتي (KWD)', QAR: 'ريال قطري (QAR)', BHD: 'دينار بحريني (BHD)', OMR: 'ريال عماني (OMR)', EGP: 'جنيه مصري (EGP)', JOD: 'دينار أردني (JOD)', USD: 'دولار أمريكي (USD)', EUR: 'يورو (EUR)', GBP: 'جنيه إسترليني (GBP)' };
 const TZS = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Muscat', 'Africa/Cairo', 'Asia/Amman', 'Asia/Baghdad', 'Europe/London', 'Europe/Istanbul', 'UTC'];
 function settingsCompany(sv) {
-  const c = S.company, ro = !isAdmin();
+  const c = S.company, ro = false; // كل الموظفين يقدرون يعدّلون هوية الشركة
   sv.innerHTML = `<div class="card pad" style="max-width:720px">
     ${ro ? '<p class="muted" style="margin-bottom:14px">هذي الإعدادات يعدّلها مدير النظام فقط.</p>' : ''}
     <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px"><div class="logo" style="width:64px;height:64px;font-size:24px;border-radius:16px">${c.logo_url ? `<img src="${esc(c.logo_url)}" alt="">` : esc(initials(c.name || CFG.DEFAULT_NAME))}</div>
-      ${ro ? '' : `<div><label class="btn sm">رفع الشعار<input type="file" id="lg" accept="image/*" hidden></label>${c.logo_url ? '<button class="btn sm ghost" id="lgr">إزالة</button>' : ''}<p class="muted" style="font-size:12px;margin-top:6px">يطلع في القائمة وشاشة الدخول والفواتير</p></div>`}</div>
+      ${ro ? '' : `<div><label class="btn sm">رفع الشعار<input type="file" id="lg" accept="image/*" hidden></label>${c.logo_url ? '<button class="btn sm ghost" id="lgr">إزالة</button>' : ''}<p class="muted" style="font-size:12px;margin-top:6px">صورة من اللابتوب أو الجوال (PNG/JPG/SVG حتى ٢ ميجا) — تطلع في القائمة وشاشة الدخول والفواتير</p></div>`}</div>
     <form id="cf"><div class="grid2">
       <label class="field" style="grid-column:1/-1"><span>اسم الشركة</span><input class="in" id="cn" value="${esc(c.name)}" maxlength="120" ${ro ? 'disabled' : ''}></label>
       <label class="field"><span>العملة</span><select class="in" id="cc" ${ro ? 'disabled' : ''}>${opts(CURRENCIES, c.currency)}</select></label>

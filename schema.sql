@@ -290,7 +290,7 @@ alter table public.company_settings enable row level security;
 drop policy if exists company_read on public.company_settings;
 create policy company_read on public.company_settings for select to anon, authenticated using (true);
 drop policy if exists company_write on public.company_settings;
-create policy company_write on public.company_settings for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy company_write on public.company_settings for update to authenticated using (public.is_ok()) with check (public.is_ok());
 grant select on public.company_settings to anon, authenticated;
 grant update on public.company_settings to authenticated;
 drop trigger if exists audit on public.company_settings;
@@ -323,8 +323,8 @@ create policy files_rw on storage.objects for all to authenticated
   using (bucket_id = 'files' and public.is_ok()) with check (bucket_id = 'files' and public.is_ok());
 drop policy if exists branding_write on storage.objects;
 create policy branding_write on storage.objects for all to authenticated
-  using (bucket_id = 'branding' and (public.is_admin() or (storage.foldername(name))[1] = 'avatars' and public.is_ok()))
-  with check (bucket_id = 'branding' and (public.is_admin() or (storage.foldername(name))[1] = 'avatars' and public.is_ok()));
+  using (bucket_id = 'branding' and public.is_ok())
+  with check (bucket_id = 'branding' and public.is_ok());
 
 -- لقطة من كلمة السر المؤقتة (تناديها دالة السيرفر بمفتاح service_role فقط)
 create or replace function public.snapshot_temp_password(p_user uuid)
