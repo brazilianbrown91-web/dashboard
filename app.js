@@ -219,7 +219,7 @@ async function loadCompany() {
   S.company = data || {};
   document.title = S.company.name || CFG.DEFAULT_NAME;
   // أيقونة التبويب: شعار الشركة لو مرفوع، وإلا الشعار الافتراضي
-  $$('link[rel="icon"]').forEach((l) => { l.href = S.company.logo_url || (l.type === 'image/png' ? 'favicon-32.png' : 'favicon.ico'); });
+  $$('link[rel="icon"]').forEach((l) => { l.href = S.company.logo_url || (l.type === 'image/svg+xml' ? 'icon.svg' : l.type === 'image/png' ? 'favicon-32.png' : 'favicon.ico'); });
 }
 
 function renderSetup() {
